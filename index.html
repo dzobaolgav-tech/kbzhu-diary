@@ -9,7 +9,11 @@
   <link rel="icon" type="image/png" href="./apple-touch-icon.png" />
   <title>КБЖУ Щоденник</title>
   <style>
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
     html, body {
       margin: 0;
       padding: 0;
@@ -36,6 +40,8 @@
     }
     header {
       flex-shrink: 0;
+      position: relative;
+      z-index: 2;
       background: #ffffff;
       padding: 12px 16px 10px;
       border-bottom: 1px solid #d1fae5;
@@ -87,6 +93,7 @@
       flex: 1 1 auto;
       min-height: 120px;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       padding: 12px 14px;
       display: flex;
       flex-direction: column;
@@ -122,6 +129,8 @@
     }
     .controls {
       flex-shrink: 0;
+      position: relative;
+      z-index: 5;
       background: #ffffff;
       border-top: 1px solid #e2e8f0;
       padding: 8px 12px;
@@ -145,7 +154,7 @@
       background: #f8fafc;
       color: #1e293b;
       border-radius: 10px;
-      padding: 7px 4px;
+      padding: 8px 4px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
@@ -195,7 +204,13 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .tab-pane { display: none; flex: 1 1 auto; overflow-y: auto; padding: 14px; }
+    .tab-pane {
+      display: none;
+      flex: 1 1 auto;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 14px;
+    }
     .tab-pane.active { display: block; }
     .card {
       background: #ffffff;
@@ -238,6 +253,8 @@
     .btn-light { background: #e2e8f0; color: #1e293b; }
     .nav {
       flex-shrink: 0;
+      position: relative;
+      z-index: 6;
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       background: #ffffff;
@@ -251,7 +268,7 @@
       font-weight: 600;
       color: #64748b;
       cursor: pointer;
-      padding: 4px;
+      padding: 6px 4px;
     }
     .nav-btn.active { color: #0f766e; }
   </style>
@@ -562,7 +579,8 @@
         return;
       }
       persistState(false);
-      document.getElementById('foodInput').focus();
+      const inp = document.getElementById('foodInput');
+      if (inp) inp.focus();
     }
 
     function updateMealButtons() {
@@ -621,4 +639,256 @@
       const cDone = Math.round(tot.c * 10) / 10;
 
       let html =
-        '
+        '<div><strong>' + esc(item.meal) + ':</strong> ' + esc(item.food) + ' (' + item.amount + ' ' + item.unit + ') — <strong>+' + Math.round(item.kcal) + ' ккал</strong></div>' +
+        '<div style="font-size:12px;color:#475569;margin-top:2px;">Б: ' + item.p + 'г · Ж: ' + item.f + 'г · В: ' + item.c + 'г</div>' +
+        '<hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;">' +
+        '<div style="font-size:13px;"><strong>Вжито за день:</strong> ' + eaten + ' / ' + g.caloriesGoal + ' ккал · ' +
+        (left >= 0 ? '<span style="color:#0f766e;font-weight:700;">Залишилось: ' + left + ' ккал</span>' : '<span style="color:#e11d48;font-weight:700;">Перевищення: +' + Math.abs(left) + ' ккал</span>') + '</div>' +
+        '<div style="font-size:12px;margin-top:4px;">Білки: <strong>' + pDone + '/' + g.proteinGoal + 'г</strong> · Жири: <strong>' + fDone + '/' + g.fatGoal + 'г</strong> · Вугл.: <strong>' + cDone + '/' + g.carbGoal + 'г</strong></div>';
+
+      if (meal === 'Вечеря') {
+        const pDiff = Math.round((g.proteinGoal - pDone) * 10) / 10;
+        html +=
+          '<div class="final-box">' +
+          '<div style="font-weight:700;text-transform:uppercase;margin-bottom:4px;">🏁 Остаточний розрахунок за день</div>' +
+          '<div>Разом: <strong>' + eaten + ' / ' + g.caloriesGoal + ' ккал</strong> (залишок: ' + left + ' ккал)</div>' +
+          '<div>БЖУ: <strong>Б ' + pDone + '/' + g.proteinGoal + 'г</strong> · <strong>Ж ' + fDone + '/' + g.fatGoal + 'г</strong> · <strong>В ' + cDone + '/' + g.carbGoal + 'г</strong></div>' +
+          '<div style="margin-top:4px;">' + (pDiff <= 0 ? '✅ Норму білка виконано!' : '⚠️ До норми білка не вистачило <strong>' + pDiff + ' г</strong>.') + '</div>' +
+          '</div>';
+      }
+
+      pushMsg('bot', html);
+      renderHeader();
+      renderChips();
+      persistState(true);
+    }
+
+    function processFood(meal, text) {
+      const amt = parseAmount(text);
+      const cleaned = text.replace(amt ? amt.raw : '', '').replace(/^[\s,:-]+|[\s,:-]+$/g, '').trim();
+
+      if (!amt) {
+        appState.needAmount = true;
+        appState.pendingFood = cleaned || text;
+        renderChips();
+        pushMsg('bot', '<strong>' + esc(meal) + '</strong> — <strong>' + esc(appState.pendingFood) + '</strong>. Вкажіть грамовку (<strong>г</strong>) або об’єм (<strong>мл</strong>):');
+        persistState(false);
+        return;
+      }
+
+      const nameToUse = cleaned || appState.pendingFood || 'Страва';
+      const found = findFood(nameToUse);
+      addEntryAndReply(meal, nameToUse, amt.amount, amt.unit || (found ? found.u : 'г'));
+    }
+
+    function onSend(ev) {
+      ev.preventDefault();
+      const inp = document.getElementById('foodInput');
+      const val = inp.value.trim();
+      if (!val) return;
+      inp.value = '';
+      pushMsg('user', esc(val));
+
+      if (!appState.selectedMeal) {
+        appState.pendingFood = val;
+        pushMsg('bot', '👆 Спочатку натисніть кнопку прийому їжі внизу (Сніданок, Обід, Вечеря або Перекус) для: <strong>' + esc(val) + '</strong>');
+        persistState(false);
+        return;
+      }
+      processFood(appState.selectedMeal, val);
+    }
+
+    function renderChips() {
+      const box = document.getElementById('gramChips');
+      if (!appState.needAmount) {
+        box.style.display = 'none';
+        return;
+      }
+      box.style.display = 'flex';
+      const list = ['100 г', '150 г', '200 г', '250 г', '200 мл', '300 мл'];
+      box.innerHTML = list.map(function(x) {
+        return '<button type="button" class="chip" onclick="sendQuickAmount(\'' + x + '\')">' + x + '</button>';
+      }).join('');
+    }
+
+    function sendQuickAmount(x) {
+      pushMsg('user', esc(x));
+      if (appState.selectedMeal) processFood(appState.selectedMeal, x);
+    }
+
+    function renderHeader() {
+      const tot = totalsFor(todayKey());
+      const g = appState.profile;
+      const eaten = Math.round(tot.kcal);
+      const left = Math.round(g.caloriesGoal - tot.kcal);
+
+      document.getElementById('calEaten').textContent = eaten;
+      document.getElementById('calGoal').textContent = g.caloriesGoal;
+      const leftEl = document.getElementById('calLeft');
+      leftEl.textContent = left >= 0 ? 'Залишок: ' + left : 'Понад норму: +' + Math.abs(left);
+      leftEl.className = left >= 0 ? 'left-ok' : 'left-over';
+
+      document.getElementById('protVal').textContent = Math.round(tot.p);
+      document.getElementById('protGoal').textContent = g.proteinGoal;
+      document.getElementById('fatVal').textContent = Math.round(tot.f);
+      document.getElementById('fatGoal').textContent = g.fatGoal;
+      document.getElementById('carbVal').textContent = Math.round(tot.c);
+      document.getElementById('carbGoal').textContent = g.carbGoal;
+    }
+
+    function renderChat() {
+      const pane = document.getElementById('paneChat');
+      const list = appState.chatByDate[todayKey()] || [];
+      pane.innerHTML = list.map(function(m) {
+        const cls = m.sender === 'user' ? 'msg-user' : 'msg-bot';
+        return '<div class="' + cls + '"><div>' + m.html + '</div><div class="msg-time">' + m.time + '</div></div>';
+      }).join('');
+      updateMealButtons();
+      renderChips();
+      pane.scrollTop = pane.scrollHeight;
+    }
+
+    function openTab(tab) {
+      document.getElementById('paneChat').style.display = tab === 'chat' ? 'flex' : 'none';
+      document.getElementById('chatControls').style.display = tab === 'chat' ? 'block' : 'none';
+      document.getElementById('paneDiary').classList.toggle('active', tab === 'diary');
+      document.getElementById('paneProfile').classList.toggle('active', tab === 'profile');
+
+      document.getElementById('navChat').classList.toggle('active', tab === 'chat');
+      document.getElementById('navDiary').classList.toggle('active', tab === 'diary');
+      document.getElementById('navProfile').classList.toggle('active', tab === 'profile');
+
+      if (tab === 'diary') renderDiary();
+      if (tab === 'profile') fillProfile();
+    }
+
+    function renderDiary() {
+      const d = document.getElementById('diaryDate').value || todayKey();
+      const list = appState.entriesByDate[d] || [];
+      const tot = totalsFor(d);
+      const g = appState.profile;
+      const out = document.getElementById('diaryList');
+
+      let html = '<div class="card"><strong>Всього:</strong> ' + Math.round(tot.kcal) + ' / ' + g.caloriesGoal + ' ккал · Б: ' + Math.round(tot.p) + '/' + g.proteinGoal + 'г · Ж: ' + Math.round(tot.f) + '/' + g.fatGoal + 'г · В: ' + Math.round(tot.c) + '/' + g.carbGoal + 'г</div>';
+      if (!list.length) {
+        html += '<div class="card" style="color:#64748b;text-align:center;">Записів за цю дату немає</div>';
+      } else {
+        list.forEach(function(item) {
+          html += '<div class="card" style="display:flex;justify-content:space-between;align-items:center;">' +
+            '<div><div style="font-size:11px;font-weight:700;color:#0f766e;">' + esc(item.meal) + ' · ' + item.time + '</div>' +
+            '<div style="font-weight:700;">' + esc(item.food) + ' (' + item.amount + ' ' + item.unit + ')</div>' +
+            '<div style="font-size:12px;color:#475569;">Б: ' + item.p + 'г · Ж: ' + item.f + 'г · В: ' + item.c + 'г</div></div>' +
+            '<div style="text-align:right;"><strong>' + Math.round(item.kcal) + ' ккал</strong><br><button type="button" onclick="delItem(\'' + d + '\',' + item.id + ')" style="border:none;background:none;color:#e11d48;font-size:12px;cursor:pointer;">Видалити</button></div>' +
+          '</div>';
+        });
+      }
+      out.innerHTML = html;
+    }
+
+    function delItem(d, id) {
+      appState.entriesByDate[d] = (appState.entriesByDate[d] || []).filter(function(x) { return x.id !== id; });
+      persistState(true);
+      renderHeader();
+      renderDiary();
+    }
+
+    function fillProfile() {
+      const p = appState.profile;
+      document.getElementById('inWeight').value = p.weight;
+      document.getElementById('inProtKg').value = p.proteinPerKg;
+      document.getElementById('inCal').value = p.caloriesGoal;
+      document.getElementById('inFat').value = p.fatGoal;
+      document.getElementById('inCarb').value = p.carbGoal;
+      document.getElementById('scriptUrlInput').value = appState.scriptUrl || '';
+    }
+
+    function saveProfile() {
+      const w = parseFloat(document.getElementById('inWeight').value) || 60;
+      const pkg = parseFloat(document.getElementById('inProtKg').value) || 1.5;
+      appState.profile.weight = w;
+      appState.profile.proteinPerKg = pkg;
+      appState.profile.proteinGoal = Math.round(w * pkg);
+      appState.profile.caloriesGoal = parseInt(document.getElementById('inCal').value, 10) || 1500;
+      appState.profile.fatGoal = parseInt(document.getElementById('inFat').value, 10) || 50;
+      appState.profile.carbGoal = parseInt(document.getElementById('inCarb').value, 10) || 172;
+      persistState(true);
+      renderHeader();
+      alert('Норми збережено!');
+    }
+
+    function downloadFile(name, content, type) {
+      const blob = new Blob([content], { type: type });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function exportJson() {
+      downloadFile('kbzhu_backup_' + todayKey() + '.json', JSON.stringify(appState, null, 2), 'application/json');
+    }
+
+    function exportCsv() {
+      let csv = '\uFEFFDate;Time;Meal;Food;Amount;Unit;Kcal;Protein;Fat;Carbs\n';
+      Object.keys(appState.entriesByDate).sort().forEach(function(d) {
+        (appState.entriesByDate[d] || []).forEach(function(it) {
+          csv += d + ';' + it.time + ';' + it.meal + ';"' + it.food + '";' + it.amount + ';' + it.unit + ';' + it.kcal + ';' + it.p + ';' + it.f + ';' + it.c + '\n';
+        });
+      });
+      downloadFile('kbzhu_diary_' + todayKey() + '.csv', csv, 'text/csv;charset=utf-8');
+    }
+
+    function importJson(ev) {
+      const f = ev.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (parsed && parsed.entriesByDate) {
+            const savedUrl = appState.scriptUrl;
+            appState = Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_STATE)), parsed);
+            appState.scriptUrl = savedUrl;
+            persistState(true);
+            renderHeader();
+            renderChat();
+            fillProfile();
+            alert('Базу відновлено!');
+          }
+        } catch (err) {}
+      };
+      r.readAsText(f);
+    }
+
+    function clearToday() {
+      const k = todayKey();
+      delete appState.entriesByDate[k];
+      delete appState.chatByDate[k];
+      appState.selectedMeal = null;
+      appState.pendingFood = null;
+      appState.needAmount = false;
+      ensureGreeting();
+      persistState(true);
+      renderHeader();
+      renderChat();
+    }
+
+    loadLocalState();
+    document.getElementById('dateText').textContent = new Date().toLocaleDateString('uk-UA', {
+      weekday: 'long', day: 'numeric', month: 'long'
+    });
+    document.getElementById('diaryDate').value = todayKey();
+    ensureGreeting();
+    renderHeader();
+    renderChat();
+    fillProfile();
+    if (appState.scriptUrl) {
+      pullFromScript(false);
+    }
+  </script>
+</body>
+</html>
